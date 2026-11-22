@@ -2,7 +2,7 @@
 
 **Course:** CY-351 – Web Application Security (NCSA)  
 **Team Members**
-- Swaira Urooj (231264) – [Lead / Member]
+- Swaira Urooj (231264) – Team Lead
 - Waqar UL Hassan (231270)
 - Qasim Akbar (231300)
 
