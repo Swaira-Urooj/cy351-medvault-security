@@ -2,7 +2,7 @@
 
 **Course:** CY-351 – Web Application Security (NCSA)  
 **Team Members**
-- Swaira Urooj (231264) – [Lead / Member]
+- Swaira Urooj (231264)
 - Waqar UL Hassan (231270)
 - Qasim Akbar (231300)
 - Asad Muhammad (231278)
@@ -14,117 +14,90 @@ MedVault is a multi-role Healthcare Clinic & Patient Records Portal built in two
 
 ## Technology Stack
 - **Backend:** Python (FastAPI) REST API (`/api/v1`)
-- **Database:** PostgreSQL
+- **Database:** PostgreSQL 17
 - **Frontend:** HTML5 + Tailwind CSS + Vanilla JS
 - **Containerization:** Docker Compose
 
-## Branch Strategy
-- `main`: Project documentation, scope pack, and setup guides.
-- `vulnerable`: Phase 1–2 implementation (`v1.0-vulnerable`).
-- `hardened`: Phase 3–4 remediated implementation (`v2.0-hardened`).
+## Phase 2 – Vulnerable Version
 
-## Run the Phase 1 skeleton locally
+This branch contains the **complete vulnerable version** with all modules functional and 11 intentional, documented, exploitable vulnerabilities spanning 6 OWASP 2021 categories plus a multi-step exploit chain.
 
-Start Docker Desktop with Linux containers, or use Docker Engine with the Docker Compose plugin. From the repository root on the `vulnerable` branch, run:
+### API Modules
+
+| Module | Endpoints |
+|--------|-----------|
+| **Auth** | POST /auth/register, POST /auth/login, POST /auth/logout, GET /auth/me |
+| **Users** | GET /users/me, PATCH /users/me |
+| **Appointments** | POST /appointments, GET /appointments/{id}, POST /appointments/{id}/confirm, POST /appointments/{id}/cancel, GET /appointments/search |
+| **Records** | GET /patients/{id}/records, POST /patients/{id}/records, GET /records/search |
+| **Labs** | POST /labs/upload, GET /labs/{id}/download |
+| **Prescriptions** | POST /prescriptions, POST /prescriptions/{id}/dispense |
+| **Billing** | GET /invoices, POST /invoices/appointments/{id}, POST /invoices/{id}/apply-voucher |
+| **Admin** | GET /admin/users, PATCH /admin/users/{id}/role, GET /admin/appointments |
+| **Audit** | GET /audit/logs |
+| **Directory** | GET /doctors |
+
+### Documented Vulnerabilities
+
+| ID | Vulnerability | OWASP Category |
+|----|--------------|----------------|
+| VULN-01 | SQL Injection in Login | A03 Injection |
+| VULN-02 | Weak Password Storage (MD5) | A02 Cryptographic Failures |
+| VULN-03 | IDOR – No Ownership Check | A01 Broken Access Control |
+| VULN-04 | Broken JWT Validation | A07 Auth Failures |
+| VULN-05 | Broken Function-Level Authorization | A01 Broken Access Control |
+| VULN-06 | Mass Assignment / Privilege Escalation | A04 Insecure Design |
+| VULN-07 | User Enumeration | A07 Auth Failures |
+| VULN-08 | Excessive Data Exposure | A01 Broken Access Control |
+| VULN-09 | Hardcoded JWT Secret | A02 Cryptographic Failures |
+| VULN-10 | Wildcard CORS + Verbose Errors | A05 Misconfiguration |
+| VULN-XSS | Stored Cross-Site Scripting | A03 Injection |
+| CHAIN-01 | SQLi → Hash Dump → MD5 Crack → Doctor Login → IDOR Breach | Multiple |
+
+The [findings log](docs/findings-log.md) contains the original course findings, API evidence excerpts, and the documented multi-step chain.
+
+### Quick Start
+
+Create a local `.env` if the checkout does not have one. The file is Git-ignored and excluded from the submission ZIP.
 
 ```powershell
-docker compose up --build -d
-Invoke-RestMethod http://127.0.0.1:8000/health | ConvertTo-Json -Compress
-```
-
-Once the API is ready, `/health` runs a PostgreSQL query and returns HTTP `200` with `{"status":"ok"}`. If PostgreSQL is unavailable, it returns HTTP `503` with `{"status":"unavailable"}`. The API listens on the local machine, and PostgreSQL is reachable through the Compose network.
-
-To check how the API behaves during a database outage and recovery, run:
-
-```powershell
-docker compose stop db
-curl.exe -i http://127.0.0.1:8000/health
-docker compose start --wait db
-curl.exe -i http://127.0.0.1:8000/health
-```
-
-The first request should return `503` and the second should return `200`. Run `docker compose down` to stop both services. The named volume preserves PostgreSQL data between runs.
-
-### Set up and try authentication
-
-Generate a local signing key once and keep it in the Git-ignored `.env` file. Run this from the repository root in PowerShell:
-
-```powershell
-if (-not (Test-Path -LiteralPath .env) -or
-    -not (Select-String -LiteralPath .env -Pattern '^MEDVAULT_JWT_SECRET=' -Quiet)) {
+if (-not (Test-Path -LiteralPath .env)) {
     $medvaultKeyBytes = New-Object byte[] 32
-    $medvaultKeyGenerator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-    $medvaultKeyGenerator.GetBytes($medvaultKeyBytes)
-    $medvaultKeyGenerator.Dispose()
-    $medvaultKey = [BitConverter]::ToString($medvaultKeyBytes).Replace('-', '')
-    Add-Content -LiteralPath .env -Value "MEDVAULT_JWT_SECRET=$medvaultKey" -Encoding ascii
+    $medvaultRng = [Security.Cryptography.RandomNumberGenerator]::Create()
+    $medvaultRng.GetBytes($medvaultKeyBytes)
+    $medvaultRng.Dispose()
+    $medvaultSigningKey = [BitConverter]::ToString($medvaultKeyBytes).Replace('-', '')
+    Set-Content -LiteralPath .env -Value "MEDVAULT_JWT_SECRET=$medvaultSigningKey" -Encoding ascii
 }
+```
 
+```powershell
 docker compose up --build -d
 docker compose run --rm -T api python -m app.init_db
 ```
 
-The setup command creates the `users` and `appointments` tables. It works with an existing PostgreSQL volume, so run it again after updating from the authentication increment. It creates two Patient and two Doctor demo accounts and prints a random password for each newly created account. Save the demo passwords locally when they are displayed. Running the command again preserves existing accounts, passwords, and appointments.
+Open the [appointment portal](http://127.0.0.1:8000/) or use [Swagger UI](http://127.0.0.1:8000/docs) for the full API. Run the database initialization step again after upgrading an existing local volume.
 
-Run the following block with `patient1@example.test`, then repeat with `doctor1@example.test` and its own password:
+**Demo accounts:**
 
-```powershell
-$medvaultEmail = Read-Host 'Demo email'
-$medvaultPassword = Read-Host 'Demo password' -AsSecureString
-$medvaultLogin = Invoke-RestMethod -Method Post `
-    -Uri http://127.0.0.1:8000/api/v1/auth/login -ContentType 'application/json' `
-    -Body (@{
-        email = $medvaultEmail
-        password = [System.Net.NetworkCredential]::new('', $medvaultPassword).Password
-    } | ConvertTo-Json)
+| Email | Role | Password |
+|-------|------|----------|
+| patient1@example.test | patient | patient123 |
+| patient2@example.test | patient | patient456 |
+| doctor1@example.test | doctor | doctor123 |
+| doctor2@example.test | doctor | doctor456 |
+| lab1@example.test | lab_staff | labdemo123 |
+| admin@example.test | admin | admin123 |
 
-Invoke-RestMethod http://127.0.0.1:8000/api/v1/auth/me `
-    -Headers @{ Authorization = "Bearer $($medvaultLogin.access_token)" }
-```
+### Billing and audit demo
 
-`/auth/me` returns the signed-in account's `id`, `email`, and `role`. The access token lasts 15 minutes. The [Phase 1 attack-surface map and threat model](docs/threat-model.md) describe the routes and their current controls.
+1. Book an appointment as the patient and confirm it as the assigned doctor. Keep the appointment ID.
+2. As the admin, send `POST /api/v1/invoices/appointments/{appointment_id}`. This issues one invoice for the confirmed appointment at a fixed demo fee of 100.00. Repeating the request returns the same invoice.
+3. As the patient, call `GET /api/v1/invoices` and then apply `WELCOME10` to that invoice through `POST /api/v1/invoices/{invoice_id}/apply-voucher`. The response shows a discount of 10.00. Retrying the same code returns the applied discount.
+4. As the admin, call `GET /api/v1/audit/logs`. The log records successful sign-ins, logout requests, record views and searches, lab downloads, role updates, invoice issuance, and voucher application. Audit events contain actor and resource identifiers without clinical notes, credentials, or search terms.
 
-### Try the appointment workflow
-
-#### Browser portal
-
-Open [MedVault](http://127.0.0.1:8000/) after building and running database setup. If you already seeded the accounts, rerun the setup command after rebuilding to add display names and appointment indexes. Your existing passwords and bookings are preserved.
-
-1. Sign in as `patient1@example.test`. Request an appointment, choose **Dr. Sara Ahmed**, and select a future date and time. The request appears under **My appointments**.
-2. Sign out and sign in as `doctor1@example.test`. Review the assigned request and select **Confirm appointment**.
-3. Return to the first patient's account and check that the appointment now shows **Confirmed**.
-4. Repeat with `patient2@example.test` and **Dr. Hamza Ali** (`doctor2@example.test`). Each account sees the appointments scoped to it. Use **Refresh** to load changes made in another browser session.
-
-The portal keeps the bearer token in page memory. Signing out or reloading takes you back to the sign-in form. For further phases, the portal lives under `app/frontend` and uses the existing versioned REST API.
-
-#### PowerShell and API
-
-After logging in as `patient1@example.test` with the block above, save that account's token in `$patientHeaders`. Then rerun the login block as `doctor1@example.test` and save its token in `$doctorHeaders`.
+### Stopping
 
 ```powershell
-# Run after the patient login.
-$patientHeaders = @{ Authorization = "Bearer $($medvaultLogin.access_token)" }
-
-# Run after the doctor login.
-$doctorHeaders = @{ Authorization = "Bearer $($medvaultLogin.access_token)" }
+docker compose down
 ```
-
-Use the doctor's ID from `/auth/me` to request an appointment and confirm it:
-
-```powershell
-$medvaultApi = 'http://127.0.0.1:8000/api/v1'
-$doctor = Invoke-RestMethod "$medvaultApi/auth/me" -Headers $doctorHeaders
-$appointment = Invoke-RestMethod -Method Post "$medvaultApi/appointments" `
-    -Headers $patientHeaders -ContentType 'application/json' `
-    -Body (@{
-        doctor_id = $doctor.id
-        scheduled_at = [DateTimeOffset]::UtcNow.AddDays(1).ToString('o')
-    } | ConvertTo-Json)
-
-$appointmentUrl = "$medvaultApi/appointments/$($appointment.id)"
-Invoke-RestMethod $appointmentUrl -Headers $doctorHeaders
-Invoke-RestMethod -Method Post "$appointmentUrl/confirm" -Headers $doctorHeaders
-Invoke-RestMethod $appointmentUrl -Headers $patientHeaders
-```
-
-The booking returns `REQUESTED`. After the assigned doctor's confirmation, the patient sees `CONFIRMED`. A second confirmation returns `409`. To check access boundaries, repeat the read as `patient2@example.test` and the confirmation as `doctor2@example.test`. Both return `404`.
