@@ -129,6 +129,8 @@
         <div><label for="booking-date">Date</label><input id="booking-date" name="date" type="date" required></div>
         <div><label for="booking-time">Time</label><input id="booking-time" name="time" type="time" required></div>
       </div>
+      <label for="booking-notes">Notes (optional)</label>
+      <textarea id="booking-notes" name="notes" rows="2" maxlength="500" placeholder="Reason for visit, symptoms, etc."></textarea>
       <p id="timezone-note" class="form-note"></p>
       <p id="booking-error" class="form-error" role="alert" hidden></p>
       <div class="dialog-actions"><button class="button secondary" type="button" data-close>Cancel</button><button class="button primary" type="submit">Send request</button></div>

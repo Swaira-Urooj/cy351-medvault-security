@@ -16,7 +16,7 @@ const summaryDate = new Intl.DateTimeFormat(undefined, { month: "short", year: "
 const timeOnly = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
 const isDoctor = () => state.session?.user.role === "doctor";
 const counterpart = (appointment) => isDoctor() ? appointment.patient_name : appointment.doctor_name;
-const statusName = (status) => status === "CONFIRMED" ? "Confirmed" : "Requested";
+const statusName = (status) => status === "CONFIRMED" ? "Confirmed" : status === "CANCELLED" ? "Cancelled" : "Requested";
 
 class RequestError extends Error {
   constructor(status, message) {
@@ -107,6 +107,10 @@ element("login-form").addEventListener("submit", async (event) => {
     const session = { token: login.access_token, controller: new AbortController() };
     session.user = await request("/auth/me", { session });
     state.session = session;
+
+    // VULN-10c: Store token in localStorage (accessible to XSS)
+    localStorage.setItem("medvault_token", login.access_token);
+
     element("login-password").value = "";
     openWorkspace();
     void loadAppointments();
@@ -194,7 +198,12 @@ function appointmentRow(appointment) {
   date.dateTime = appointment.scheduled_at;
   date.append(make("strong", tableDate.format(scheduledTime)), make("span", timeOnly.format(scheduledTime)));
   row.insertCell().append(date);
-  row.insertCell().append(make("strong", name, "counterpart"));
+
+  // VULN-XSS-01 (Stored XSS): Using innerHTML to render notes allows script injection
+  const nameCell = row.insertCell();
+  nameCell.innerHTML = `<strong class="counterpart">${name}</strong>` +
+    (appointment.notes ? `<br><small class="notes">${appointment.notes}</small>` : "");
+
   const statusClass = appointment.status === "CONFIRMED" ? "status-text confirmed" : "status-text";
   row.insertCell().append(make("span", statusName(appointment.status), statusClass));
 
@@ -317,7 +326,11 @@ bookingForm.addEventListener("submit", async (event) => {
   try {
     await request("/appointments", {
       method: "POST",
-      body: { doctor_id: element("booking-doctor").value, scheduled_at: date.toISOString() },
+      body: {
+        doctor_id: element("booking-doctor").value,
+        scheduled_at: date.toISOString(),
+        notes: element("booking-notes").value,
+      },
       session,
     });
     if (state.session !== session) return;
@@ -337,17 +350,21 @@ const detailDialog = element("detail-dialog");
 const confirmButton = element("confirm-appointment");
 
 function renderDetails(appointment) {
+  // VULN-XSS-02 (Stored XSS): innerHTML used for notes in detail view
   const pairs = [
     ["Doctor", appointment.doctor_name],
     ["Patient", appointment.patient_name],
     ["Date and time", dateTime.format(new Date(appointment.scheduled_at))],
     ["Status", statusName(appointment.status)],
   ];
-  element("detail-list").replaceChildren(...pairs.map(([label, value]) => {
-    const row = make("div");
-    row.append(make("dt", label), make("dd", value));
-    return row;
-  }));
+  let html = pairs.map(([label, value]) =>
+    `<div><dt>${label}</dt><dd>${value}</dd></div>`
+  ).join("");
+  if (appointment.notes) {
+    html += `<div><dt>Notes</dt><dd>${appointment.notes}</dd></div>`;
+  }
+  element("detail-list").innerHTML = html;
+
   element("detail-description").textContent = counterpart(appointment);
   confirmButton.hidden = !isDoctor() || appointment.status !== "REQUESTED";
 }
@@ -410,7 +427,16 @@ element("next-open").addEventListener("click", () => {
   const next = nextAppointment();
   if (next) void openDetails(next);
 });
-element("sign-out").addEventListener("click", () => clearSession());
+element("sign-out").addEventListener("click", () => {
+  if (state.session) {
+    const logoutSession = { ...state.session, controller: new AbortController() };
+    void request("/auth/logout", { method: "POST", session: logoutSession }).catch(() => {
+      // Local sign-out also works when the API is unavailable.
+    });
+  }
+  localStorage.removeItem("medvault_token");
+  clearSession();
+});
 element("new-appointment").addEventListener("click", () => void openBooking());
 element("refresh").addEventListener("click", () => {
   showMessage("dashboard-message");
