@@ -25,8 +25,8 @@ def main() -> None:
                 display_name TEXT
             )
         """)
-        # Remove CHECK constraint on role to allow arbitrary roles (VULN-06)
         connection.execute("ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check")
+        connection.execute("ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('patient', 'doctor', 'lab_staff', 'admin'))")
 
         connection.execute("""
             CREATE TABLE IF NOT EXISTS appointments (
@@ -38,9 +38,8 @@ def main() -> None:
                 notes TEXT DEFAULT ''
             )
         """)
-        # Remove CHECK constraints to allow any status value
         connection.execute("ALTER TABLE appointments DROP CONSTRAINT IF EXISTS appointments_status_check")
-        connection.execute("ALTER TABLE appointments DROP CONSTRAINT IF EXISTS appointments_check")
+        connection.execute("ALTER TABLE appointments ADD CONSTRAINT appointments_status_check CHECK (status IN ('REQUESTED', 'CONFIRMED', 'CANCELLED'))")
 
         # Add notes column if upgrading from Phase 1
         connection.execute("ALTER TABLE appointments ADD COLUMN IF NOT EXISTS notes TEXT DEFAULT ''")
@@ -122,6 +121,16 @@ def main() -> None:
         """)
 
         connection.execute("""
+            CREATE TABLE IF NOT EXISTS revoked_tokens (
+                jti TEXT PRIMARY KEY,
+                user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                expires_at TIMESTAMPTZ NOT NULL
+            )
+        """)
+        connection.execute("CREATE INDEX IF NOT EXISTS revoked_tokens_expiry_idx ON revoked_tokens (expires_at)")
+        connection.execute("DELETE FROM revoked_tokens WHERE expires_at <= NOW()")
+
+        connection.execute("""
             CREATE TABLE IF NOT EXISTS audit_logs (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
                 user_id UUID REFERENCES users (id),
@@ -138,10 +147,7 @@ def main() -> None:
                 """
                 INSERT INTO users (email, password_hash, role, display_name)
                 VALUES (%s, %s, %s, %s)
-                ON CONFLICT (email) DO UPDATE SET
-                    password_hash = EXCLUDED.password_hash,
-                    role = EXCLUDED.role,
-                    display_name = EXCLUDED.display_name
+                ON CONFLICT (email) DO NOTHING
                 RETURNING id
                 """,
                 (email, hash_password(password), role, display_name),

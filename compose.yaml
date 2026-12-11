@@ -7,18 +7,30 @@ services:
       PGHOST: db
       PGDATABASE: medvault
       PGUSER: medvault
-      PGPASSWORD: "${MEDVAULT_DB_PASSWORD:-medvault-local-dev}"
-      MEDVAULT_JWT_SECRET: "${MEDVAULT_JWT_SECRET:-}"
+      PGPASSWORD: "${MEDVAULT_DB_PASSWORD:?Set MEDVAULT_DB_PASSWORD in .env}"
+      MEDVAULT_JWT_SECRET: "${MEDVAULT_JWT_SECRET:?Set MEDVAULT_JWT_SECRET in .env}"
+      MEDVAULT_UPLOAD_DIR: /var/lib/medvault/uploads
+      MEDVAULT_ALLOWED_ORIGINS: "${MEDVAULT_ALLOWED_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000}"
+    volumes:
+      - medvault_uploads:/var/lib/medvault/uploads
     depends_on:
       db:
         condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
 
   db:
     image: postgres:17-alpine
     environment:
       POSTGRES_DB: medvault
       POSTGRES_USER: medvault
-      POSTGRES_PASSWORD: "${MEDVAULT_DB_PASSWORD:-medvault-local-dev}"
+      POSTGRES_PASSWORD: "${MEDVAULT_DB_PASSWORD:?Set MEDVAULT_DB_PASSWORD in .env}"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 2s
@@ -26,6 +38,8 @@ services:
       retries: 15
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
 
 volumes:
   postgres_data:
+  medvault_uploads:

@@ -56,20 +56,18 @@ This branch contains the **complete vulnerable version** with all modules functi
 
 The [findings log](docs/findings-log.md) contains the original course findings, API evidence excerpts, and the documented multi-step chain.
 
-### Quick Start
+### Quick Start (PowerShell)
 
-Create a local `.env` if the checkout does not have one. The file is Git-ignored and excluded from the submission ZIP.
+Copy `.env.example` to `.env`, then generate two separate secrets:
 
 ```powershell
-if (-not (Test-Path -LiteralPath .env)) {
-    $medvaultKeyBytes = New-Object byte[] 32
-    $medvaultRng = [Security.Cryptography.RandomNumberGenerator]::Create()
-    $medvaultRng.GetBytes($medvaultKeyBytes)
-    $medvaultRng.Dispose()
-    $medvaultSigningKey = [BitConverter]::ToString($medvaultKeyBytes).Replace('-', '')
-    Set-Content -LiteralPath .env -Value "MEDVAULT_JWT_SECRET=$medvaultSigningKey" -Encoding ascii
-}
+Copy-Item .env.example .env
+$jwt = python -c "import secrets; print(secrets.token_urlsafe(48))"
+$db = python -c "import secrets; print(secrets.token_urlsafe(32))"
+@("MEDVAULT_JWT_SECRET=$jwt", "MEDVAULT_DB_PASSWORD=$db", "MEDVAULT_ALLOWED_ORIGINS=http://localhost:8000,http://127.0.0.1:8000") | Set-Content -LiteralPath .env -Encoding ascii
 ```
+
+Then run:
 
 ```powershell
 docker compose up --build -d
@@ -101,3 +99,66 @@ Open the [appointment portal](http://127.0.0.1:8000/) or use [Swagger UI](http:/
 ```powershell
 docker compose down
 ```
+
+
+## Phase 3 — Hardened branch
+
+The `hardened` branch applies code-level security controls. The `vulnerable` branch is retained as the Phase 2 baseline and should not be overwritten.
+
+### Security controls implemented
+
+- Parameterized SQL for authentication and search queries.
+- Argon2id password hashing for new accounts and automatic upgrade of legacy Phase 2 MD5 hashes after successful login.
+- JWT verification restricted to HS256 with required issuer, audience, subject, issue/expiry times, and token ID; short 30-minute lifetime and server-side logout revocation.
+- Registration always creates a patient account; profile updates reject unknown fields and cannot change roles.
+- Admin-only user/role administration and admin-only audit access.
+- Appointment, medical-record, lab-report, and prescription access checks based on role and ownership/assignment.
+- Upload restrictions: PDF/PNG/JPEG signature checks, 5 MB maximum, generated storage names, and download authorization.
+- Safe DOM text rendering; session token remains in memory rather than localStorage.
+- Restricted CORS, security response headers, generic error responses, and database role/status constraints.
+- Container runs as a non-root user with a read-only root filesystem and dropped Linux capabilities.
+
+### Local setup (PowerShell)
+
+1. Copy `.env.example` to `.env`.
+2. Generate two different random secrets and put them in `.env`:
+
+```powershell
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Use one generated value for `MEDVAULT_JWT_SECRET` and a separate strong value for `MEDVAULT_DB_PASSWORD`.
+
+3. Start the services and initialise the database:
+
+```powershell
+docker compose up --build -d
+docker compose run --rm -T api python -m app.init_db
+```
+
+4. Open `http://localhost:8000`.
+
+### Demo accounts
+
+The seed accounts are for local coursework demonstration only. Their simple passwords must never be reused outside this isolated demo. `init_db` creates missing demo accounts but does not reset existing account passwords or roles.
+
+| Role | Email | Demo password |
+|---|---|---|
+| Patient | patient1@example.test | patient123 |
+| Patient | patient2@example.test | patient456 |
+| Doctor | doctor1@example.test | doctor123 |
+| Doctor | doctor2@example.test | doctor456 |
+| Lab staff | lab1@example.test | labdemo123 |
+| Admin | admin@example.test | admin123 |
+
+### Important upgrade note
+
+For an existing Phase 2 database, run the updated `init_db` once. It creates the token-revocation table and restores role/status constraints. Existing MD5 password hashes are upgraded to Argon2id the next time each account logs in successfully. Back up your local database before running schema changes.
+
+### Scope and limitations
+
+This is an academic demonstration, not a production healthcare platform. It does not implement enterprise identity management, MFA, key rotation, malware scanning/CDR for uploaded files, encrypted database storage, a managed secrets vault, or a formal privacy/compliance programme. Demo credentials are intentionally convenient for local marking and must be replaced for any deployment beyond the isolated coursework environment.
+
+### Verification status
+
+Do not mark a vulnerability as verified fixed solely because a code change exists. Run the app and repeat the Phase 2 attack cases using patient, doctor, lab-staff, and admin accounts. Record the actual HTTP status/results and screenshots in the Phase 3 report. Run the offline helper/source checks inside the API container with `docker compose run --rm api python -m unittest discover -s tests -v`. These checks are supplementary and do not replace manual authorization and attack-replay tests.

@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import psycopg
@@ -18,17 +19,31 @@ from app.labs import router as labs_router
 from app.prescriptions import router as prescriptions_router
 from app.records import router as records_router
 
+app = FastAPI(title="MedVault API", docs_url="/docs", redoc_url=None)
 
-app = FastAPI(title="MedVault API")
-
-# VULN-10 (Security Misconfiguration): Wildcard CORS allows any origin
+allowed_origins = [origin.strip() for origin in os.getenv(
+    "MEDVAULT_ALLOWED_ORIGINS", "http://localhost:8000,http://127.0.0.1:8000"
+).split(",") if origin.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=allowed_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept"],
+    max_age=600,
 )
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
+    if request.url.path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
 
 app.include_router(auth_router)
 app.include_router(users_router)
@@ -64,21 +79,10 @@ def health(response: Response) -> dict[str, str]:
     except psycopg.Error:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
         return {"status": "unavailable"}
-
     return {"status": "ok"}
 
 
-# VULN-10b (Verbose Error Handling): Expose stack traces in debug mode
 @app.exception_handler(Exception)
-async def generic_error_handler(request: Request, error: Exception) -> JSONResponse:
-    return JSONResponse(
-        status_code=500,
-        content={
-            "detail": "Internal server error",
-            "debug": {
-                "type": type(error).__name__,
-                "message": str(error),
-                "path": str(request.url),
-            },
-        },
-    )
+async def generic_error_handler(_request: Request, _error: Exception) -> JSONResponse:
+    # Details are intentionally not returned to clients; configure server-side logging separately.
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"})

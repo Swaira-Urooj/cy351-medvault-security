@@ -54,6 +54,8 @@ def issue_invoice(
 
 @router.get("")
 def list_invoices(user: AuthenticatedUser, response: Response) -> list[dict]:
+    if user.role not in ("patient", "admin"):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Invoice access is not permitted")
     with connect_db() as connection:
         invoices = connection.execute(
             """
@@ -71,6 +73,8 @@ def list_invoices(user: AuthenticatedUser, response: Response) -> list[dict]:
 def apply_voucher(
     invoice_id: UUID, body: VoucherApply, user: AuthenticatedUser, response: Response
 ) -> dict:
+    if user.role != "patient":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only patients can apply vouchers")
     code = body.voucher_code.strip().upper()
     with connect_db() as connection:
         invoice = connection.execute(
