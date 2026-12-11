@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#292a22">
+  <title>MedVault | Clinic portal</title>
+  <link rel="stylesheet" href="/assets/portal.css">
+  <script type="module" src="/assets/portal.js"></script>
+</head>
+<body>
+  <main id="sign-in" class="signin">
+    <header class="masthead">
+      <div class="masthead-inner">
+        <a href="/" class="brand" aria-label="MedVault home"><span class="brand-mark" aria-hidden="true"></span>MedVault</a>
+        <a class="masthead-link" href="/docs">API documentation <span aria-hidden="true">↗</span></a>
+      </div>
+    </header>
+    <div class="signin-sheet">
+      <div class="signin-intro">
+        <h1>Clinic<br> appointments</h1>
+        <p>Patients can request visits. Doctors can review and confirm their assigned appointments.</p>
+      </div>
+      <section class="signin-content" aria-labelledby="sign-in-title">
+        <h2 id="sign-in-title">Sign in to MedVault</h2>
+        <form id="login-form">
+          <label for="login-email">Email address</label>
+          <input type="email" id="login-email" name="email" autocomplete="username" placeholder="you@example.test" required maxlength="254">
+          <label for="login-password">Password</label>
+          <div class="password-input">
+            <input type="password" id="login-password" name="password" autocomplete="current-password" required maxlength="256">
+            <button type="button" id="password-toggle" class="text-button" aria-controls="login-password" aria-pressed="false">Show</button>
+          </div>
+          <p class="form-error" id="login-error" role="alert" hidden></p>
+          <button class="button primary login-submit" type="submit">Sign in <span aria-hidden="true">→</span></button>
+        </form>
+        <details class="demo-accounts">
+          <summary>Demo accounts</summary>
+          <p>Choose an account and enter the password from database setup.</p>
+          <div class="demo-options">
+            <button type="button" data-email="patient1@example.test">Patient 1</button>
+            <button type="button" data-email="patient2@example.test">Patient 2</button>
+            <button type="button" data-email="doctor1@example.test">Doctor 1</button>
+            <button type="button" data-email="doctor2@example.test">Doctor 2</button>
+          </div>
+        </details>
+      </section>
+    </div>
+  </main>
+
+  <div id="workspace" class="workspace" hidden>
+    <header class="masthead">
+      <div class="masthead-inner workspace-nav">
+        <a class="brand" href="#dashboard-title" aria-label="MedVault appointments"><span class="brand-mark" aria-hidden="true"></span>MedVault</a>
+        <nav class="workspace-links" aria-label="Workspace"><a href="#dashboard-title" aria-current="page">Appointments</a></nav>
+        <div class="profile">
+          <span id="profile-email"></span>
+          <button class="masthead-link signout" id="sign-out" type="button">Sign out</button>
+        </div>
+      </div>
+    </header>
+    <main class="page">
+        <header class="page-header">
+          <div>
+            <p class="workspace-role" id="workspace-role"></p>
+            <h1 id="dashboard-title" tabindex="-1">Appointments</h1>
+          </div>
+          <button type="button" class="button primary" id="new-appointment" hidden><span class="plus" aria-hidden="true">+</span>Request appointment</button>
+        </header>
+        <p id="dashboard-message" class="message" role="status" hidden></p>
+        <div class="work-area">
+        <section class="schedule" id="schedule" aria-labelledby="dashboard-title">
+          <div class="schedule-toolbar">
+            <div id="status-filters" class="filters" role="group" aria-label="Filter by appointment status">
+              <button type="button" data-status="all" aria-pressed="true">All</button>
+              <button type="button" data-status="REQUESTED" aria-pressed="false">Requested</button>
+              <button type="button" data-status="CONFIRMED" aria-pressed="false">Confirmed</button>
+            </div>
+            <div class="table-actions">
+              <label class="search"><span class="search-icon" aria-hidden="true"></span><span class="sr-only" id="search-label">Search appointments</span><input id="search" type="search" placeholder="Search appointments"></label>
+              <button class="button secondary refresh" id="refresh" type="button"><span aria-hidden="true">↻</span><span>Refresh</span></button>
+            </div>
+          </div>
+          <div class="table-wrap" id="table-wrap" hidden>
+            <table role="table" aria-labelledby="dashboard-title">
+              <thead role="rowgroup"><tr role="row"><th scope="col">Date &amp; time</th><th scope="col" id="counterpart-column"></th><th scope="col">Status</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
+              <tbody id="appointments" role="rowgroup"></tbody>
+            </table>
+          </div>
+          <div id="empty-state" class="empty-state">
+            <h3 id="empty-title">Loading appointments…</h3>
+            <p id="empty-description"></p>
+          </div>
+        </section>
+        <aside class="schedule-summary" aria-label="Schedule summary">
+          <div class="next-visit">
+            <h2>Next appointment</h2>
+            <div class="next-date" id="next-date" hidden>
+              <strong id="next-day"></strong><span id="next-day-label"></span>
+            </div>
+            <p class="next-person" id="next-person"></p>
+            <p class="next-time" id="next-time"></p>
+            <button type="button" class="text-button next-open" id="next-open" hidden>View appointment <span aria-hidden="true">↗</span></button>
+          </div>
+          <div class="schedule-totals">
+            <h2>Appointment totals</h2>
+            <dl>
+              <div><dt>All appointments</dt><dd id="stat-total">—</dd></div>
+              <div><dt>Requested</dt><dd id="stat-requested">—</dd></div>
+              <div><dt>Confirmed</dt><dd id="stat-confirmed">—</dd></div>
+            </dl>
+          </div>
+        </aside>
+        </div>
+        <footer class="workspace-footer"><a href="/docs" target="_blank" rel="noopener">API documentation <span aria-hidden="true">↗</span></a></footer>
+    </main>
+  </div>
+
+  <dialog id="booking-dialog" aria-labelledby="booking-title">
+    <div class="dialog-heading">
+      <div><h2 id="booking-title">Request an appointment</h2><p>Choose a doctor and a proposed time.</p></div>
+      <button class="close-button" type="button" aria-label="Close appointment form" data-close>×</button>
+    </div>
+    <form id="booking-form">
+      <label for="booking-doctor">Doctor</label>
+      <select id="booking-doctor" name="doctor" required></select>
+      <div class="date-fields">
+        <div><label for="booking-date">Date</label><input id="booking-date" name="date" type="date" required></div>
+        <div><label for="booking-time">Time</label><input id="booking-time" name="time" type="time" required></div>
+      </div>
+      <label for="booking-notes">Notes (optional)</label>
+      <textarea id="booking-notes" name="notes" rows="2" maxlength="500" placeholder="Reason for visit, symptoms, etc."></textarea>
+      <p id="timezone-note" class="form-note"></p>
+      <p id="booking-error" class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button class="button secondary" type="button" data-close>Cancel</button><button class="button primary" type="submit">Send request</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="detail-dialog" aria-labelledby="detail-title">
+    <div class="dialog-heading">
+      <div><h2 id="detail-title">Appointment details</h2><p id="detail-description"></p></div>
+      <button class="close-button" type="button" aria-label="Close appointment details" data-close>×</button>
+    </div>
+    <dl id="detail-list" class="detail-list"></dl>
+    <p id="detail-error" class="form-error" role="alert" hidden></p>
+    <div class="dialog-actions"><button class="button secondary" type="button" data-close>Close</button><button class="button primary" id="confirm-appointment" type="button" hidden>Confirm appointment</button></div>
+  </dialog>
+</body>
+</html>
