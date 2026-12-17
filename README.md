@@ -12,7 +12,7 @@ MedVault is a healthcare clinic and patient-records portal with patient, doctor,
 | Vulnerable | [vulnerable](https://github.com/Swaira-Urooj/cy351-medvault-security/tree/vulnerable) | [v1.0-vulnerable](https://github.com/Swaira-Urooj/cy351-medvault-security/tree/v1.0-vulnerable) | [Tagged README](https://github.com/Swaira-Urooj/cy351-medvault-security/blob/v1.0-vulnerable/README.md) |
 | Hardened | [hardened](https://github.com/Swaira-Urooj/cy351-medvault-security/tree/hardened) | [v2.0-hardened](https://github.com/Swaira-Urooj/cy351-medvault-security/tree/v2.0-hardened) | [Tagged README](https://github.com/Swaira-Urooj/cy351-medvault-security/blob/v2.0-hardened/README.md) |
 
-`main` is the submission entry point. Obtain an executable version from its release tag rather than running the historical application files retained on `main`. Tags identify the submitted snapshots; branches may receive later changes.
+`main` contains submission documentation, reports and captured evidence only. Obtain executable code and its dependencies from the appropriate release tag. Tags identify the submitted snapshots; branches may receive later changes.
 
 ## Report and documentation
 
