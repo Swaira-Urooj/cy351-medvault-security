@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.auth import User, current_user
 from app.db import connect_db, record_audit_event
+from app.clinical_access import has_care_relationship
 
 router = APIRouter(prefix="/api/v1", tags=["records"])
 AuthenticatedUser = Annotated[User, Depends(current_user)]
@@ -21,7 +22,7 @@ def _can_read(user: User, patient_id: UUID, connection) -> bool:
     if user.role == "admin" or (user.role == "patient" and user.id == patient_id):
         return True
     if user.role == "doctor":
-        return connection.execute("SELECT 1 FROM appointments WHERE patient_id=%s AND doctor_id=%s", (patient_id, user.id)).fetchone() is not None
+        return has_care_relationship(connection, patient_id, user.id)
     return False
 
 
@@ -53,7 +54,9 @@ def search_records(user: AuthenticatedUser, response: Response, q: str = "") -> 
             rows = connection.execute("""SELECT r.id,r.patient_id,r.doctor_id,r.diagnosis,r.notes,r.created_at,
                 COALESCE(p.display_name,'Patient') AS patient_name, COALESCE(d.display_name,'Doctor') AS doctor_name
                 FROM medical_records r JOIN users p ON p.id=r.patient_id JOIN users d ON d.id=r.doctor_id
-                WHERE r.doctor_id=%s AND (r.diagnosis ILIKE %s OR r.notes ILIKE %s) ORDER BY r.created_at DESC""", (user.id, pattern, pattern)).fetchall()
+                WHERE EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id=r.patient_id
+                    AND a.doctor_id=%s AND a.status='CONFIRMED')
+                AND (r.diagnosis ILIKE %s OR r.notes ILIKE %s) ORDER BY r.created_at DESC""", (user.id, pattern, pattern)).fetchall()
         record_audit_event(connection, user.id, "records.search", "medical_records")
     response.headers["Cache-Control"] = "no-store"
     return [dict(row) for row in rows]
@@ -64,8 +67,7 @@ def create_record(patient_id: UUID, body: RecordCreate, user: AuthenticatedUser,
     if user.role != "doctor":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only doctors can create medical records")
     with connect_db() as connection:
-        related = connection.execute("SELECT 1 FROM appointments WHERE patient_id=%s AND doctor_id=%s", (patient_id, user.id)).fetchone()
-        if related is None:
+        if not has_care_relationship(connection, patient_id, user.id):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "You are not assigned to this patient")
         record = connection.execute("""INSERT INTO medical_records (patient_id, doctor_id, diagnosis, notes)
             VALUES (%s,%s,%s,%s) RETURNING id,patient_id,doctor_id,diagnosis,notes,created_at""",

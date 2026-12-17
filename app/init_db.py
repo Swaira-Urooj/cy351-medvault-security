@@ -1,5 +1,6 @@
 from app.auth import hash_password
 from app.db import connect_db
+from app.migration_checks import check_legacy_data
 
 
 DEMO_ACCOUNTS = (
@@ -16,15 +17,26 @@ def main() -> None:
     created_accounts = []
 
     with connect_db() as connection:
+        # No changes are committed when inconsistent legacy data is detected.
+        check_legacy_data(connection)
+        existing_users = connection.execute("SELECT to_regclass('users') AS name").fetchone()['name'] is not None
         connection.execute("""
             CREATE TABLE IF NOT EXISTS users (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
                 email TEXT NOT NULL UNIQUE CHECK (email = lower(email)),
                 password_hash TEXT NOT NULL,
                 role TEXT NOT NULL,
-                display_name TEXT
+                display_name TEXT,
+                login_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                token_version INTEGER NOT NULL DEFAULT 0
             )
         """)
+        # Existing accounts are untrusted after Phase 2 role/hash exposure.
+        # On first upgrade only, disable ALL existing identities, including demo
+        # admins. New accounts use TRUE after the default is changed below.
+        connection.execute('ALTER TABLE users ADD COLUMN IF NOT EXISTS login_enabled BOOLEAN NOT NULL DEFAULT FALSE')
+        connection.execute('ALTER TABLE users ALTER COLUMN login_enabled SET DEFAULT TRUE')
+        connection.execute('ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0')
         connection.execute("ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check")
         connection.execute("ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('patient', 'doctor', 'lab_staff', 'admin'))")
 
@@ -130,6 +142,11 @@ def main() -> None:
         connection.execute("CREATE INDEX IF NOT EXISTS revoked_tokens_expiry_idx ON revoked_tokens (expires_at)")
         connection.execute("DELETE FROM revoked_tokens WHERE expires_at <= NOW()")
 
+        connection.execute('''CREATE TABLE IF NOT EXISTS auth_rate_limits (
+            key TEXT NOT NULL, window_id BIGINT NOT NULL, attempts INTEGER NOT NULL,
+            PRIMARY KEY (key, window_id))''')
+        connection.execute('CREATE INDEX IF NOT EXISTS auth_rate_limits_window_idx ON auth_rate_limits(window_id)')
+
         connection.execute("""
             CREATE TABLE IF NOT EXISTS audit_logs (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -142,7 +159,21 @@ def main() -> None:
             )
         """)
 
-        for email, role, display_name, password in DEMO_ACCOUNTS:
+        # Apply invariants to both new and upgraded schemas. Preflight above
+        # blocks inconsistent legacy rows before any of these changes commit.
+        for table, constraint, condition in (
+            ('prescriptions', 'prescriptions_status_check', "status IN ('PENDING', 'DISPENSED')"),
+            ('invoices', 'invoices_status_check', "status IN ('UNPAID', 'PAID')"),
+            ('invoices', 'invoices_amount_check', 'amount >= 0 AND discount >= 0 AND discount <= amount'),
+            ('vouchers', 'vouchers_percent_check', 'discount_percent BETWEEN 0 AND 100'),
+        ):
+            # Identifiers and expressions are fixed application constants.
+            connection.execute(f'ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {constraint}')
+            connection.execute(f'ALTER TABLE {table} ADD CONSTRAINT {constraint} CHECK ({condition})')
+
+        # Never reintroduce known-password privileged identities into an upgraded
+        # or previously initialized database, even if a demo account is missing.
+        for email, role, display_name, password in (() if existing_users else DEMO_ACCOUNTS):
             inserted = connection.execute(
                 """
                 INSERT INTO users (email, password_hash, role, display_name)
@@ -155,8 +186,9 @@ def main() -> None:
             if inserted is not None:
                 created_accounts.append((email, role, password))
 
+    print('Initialization complete. Any quarantined accounts remain disabled until reviewed with python -m app.manage_accounts.')
     if not created_accounts:
-        print("Demo accounts already exist.")
+        print("Existing database: demo identities were not seeded; passwords, roles, and review state were retained.")
         return
 
     print("Demo accounts created with these passwords:")

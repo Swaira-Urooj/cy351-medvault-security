@@ -2,7 +2,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.auth import User, current_admin, current_user
 from app.db import connect_db, record_audit_event
@@ -13,7 +13,8 @@ AuthenticatedUser = Annotated[User, Depends(current_user)]
 
 
 class VoucherApply(BaseModel):
-    voucher_code: str
+    model_config = ConfigDict(extra="forbid")
+    voucher_code: str = Field(min_length=1, max_length=64)
 
 
 @router.post("/appointments/{appointment_id}")
@@ -57,13 +58,14 @@ def list_invoices(user: AuthenticatedUser, response: Response) -> list[dict]:
     if user.role not in ("patient", "admin"):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Invoice access is not permitted")
     with connect_db() as connection:
+        # Administrators review clinic billing; patients remain self-scoped.
+        scope = "" if user.role == "admin" else " WHERE patient_id = %s"
         invoices = connection.execute(
             """
             SELECT id, appointment_id, patient_id, amount, discount, voucher_code, status
-            FROM invoices WHERE patient_id = %s
-            ORDER BY created_at DESC, id DESC
-            """,
-            (user.id,),
+            FROM invoices
+            """ + scope + " ORDER BY created_at DESC, id DESC",
+            () if user.role == "admin" else (user.id,),
         ).fetchall()
     response.headers["Cache-Control"] = "no-store"
     return [dict(invoice) for invoice in invoices]

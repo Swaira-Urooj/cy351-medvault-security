@@ -1,36 +1,49 @@
-# MedVault Phase 1 attack-surface map and threat model
+# MedVault hardened threat model
 
-This document covers the local FastAPI and PostgreSQL Phase 1 skeleton. A **Patient** can sign in, request appointments, and read their own appointments. A **Doctor** can sign in, read assigned appointments, and confirm assigned requests. Both roles can retrieve their own account identity.
+Scope: current hardened FastAPI API, browser portal, PostgreSQL database, persistent report volume, and operator migration tools. Phase 2 findings are retained separately as historical evidence.
 
-## Entry points and high-value functions
+## Assets and boundaries
 
-| Entry point | Caller | Data and current controls |
-| --- | --- | --- |
-| `GET /` and `GET /assets/…` | Local browser | Serves the portal and static assets. The public shell contains no account records or credentials. |
-| `GET /health` | Local HTTP client | Checks PostgreSQL with `SELECT 1` and returns availability. |
-| `POST /api/v1/auth/login` | Local HTTP client | Accepts email and password. Looks up the normalized email using a parameterized query, verifies the Argon2id hash, and issues a signed 15-minute access token. Unknown emails and wrong passwords get the same response. |
-| `GET /api/v1/auth/me` | Caller with a valid bearer token | Validates the token signature, algorithm, issuer, audience, expiry, and required claims. Returns the token subject's ID, email, and current role from PostgreSQL. |
-| `GET /api/v1/doctors` | Patient with a valid bearer token | Supplies the doctor picker with IDs and display names. Email addresses and password hashes are excluded. |
-| `POST /api/v1/appointments` | Patient with a valid bearer token | Accepts a doctor ID and a future time with a timezone. Uses the authenticated patient's ID, validates that the assignee is a Doctor, and creates the appointment as `REQUESTED`. |
-| `GET /api/v1/appointments` | Authenticated Patient or Doctor | Returns records scoped in PostgreSQL to the patient owner or assigned doctor. Includes display names for those appointments. |
-| `GET /api/v1/appointments/{appointment_id}` | Booking patient or assigned doctor | Checks the caller's current role and relationship to the appointment. Returns `404` for appointments outside the caller's scope. |
-| `POST /api/v1/appointments/{appointment_id}/confirm` | Assigned doctor | Checks the caller's Doctor role and assignment. Locks the appointment row while moving it from `REQUESTED` to `CONFIRMED`. A repeat returns `409`. |
-| `GET /docs`, `GET /docs/oauth2-redirect`, `GET /redoc`, `GET /openapi.json` | Local HTTP client | FastAPI documentation and schema endpoints describe the HTTP interface. |
-| `python -m app.init_db` | Developer with Compose access | Creates the `users` and `appointments` tables and demo accounts. Prints new demo passwords once. PostgreSQL stores the password hashes. |
+Patient records, report files, appointment notes, prescriptions, invoices, password hashes, signing keys, and role assignments are sensitive. Requests cross an untrusted client-to-API boundary; the API enforces identity and authorization independently of the browser. PostgreSQL and report volumes are on the private Compose network/storage boundary. Operator commands and access to `.env`, database backups, or Docker are privileged trust boundaries.
 
-## Assets and trust boundaries
+The API binds to loopback HTTP for isolated demonstrations. Any network deployment requires TLS and a deliberate trusted-proxy configuration. The runtime database role is also the initialized PostgreSQL owner; separating runtime and migration roles remains a deployment improvement.
 
-- **HTTP client to API.** Requests reach a loopback-only HTTP listener. Credentials and bearer tokens are sensitive. A caller supplies the request data, and the API derives identity from a validated token.
-- **Browser portal.** The portal uses same-origin API calls and holds the bearer token in page memory. It writes account and appointment display values as text and clears the session on sign-out. The API enforces role and ownership independently of the interface.
-- **API to PostgreSQL.** The API uses database credentials and parameterized queries over the private Compose network. The persistent volume holds account identities, roles, password hashes, and appointments. An appointment links a patient, a doctor, a scheduled time, and a status, so it can reveal who is seeking care and when.
-- **Developer to containers.** The Git-ignored `.env` supplies the JWT signing key. Anyone with access to that key or to the database volume has access to sensitive project assets. The seed command prints passwords for newly created fictional accounts, so its output should stay local.
+## Entry points and controls
 
-## Current gaps
-
-| Area | Current behavior and impact |
+| Entry point | Controls |
 | --- | --- |
-| Login throttling | The API has no per-account or per-client throttling. Repeated login attempts can increase password-guessing and resource-exhaustion risk. |
-| Session invalidation | Tokens expire after 15 minutes. Portal sign-out clears its in-memory token. Server-side revocation is pending, so an exposed token remains usable until expiry while the associated account exists. |
-| Transport | The API currently uses HTTP on loopback for local development. A network deployment would require a protected transport. |
-| Scheduling | Booking records a proposed time. Doctor availability and slot conflicts are outside the current scheduling model, so overlapping requests are possible. |
-| Audit logging | The appointment row records the current state. The skeleton has no dedicated audit trail for appointment reads and confirmations. |
+| Registration/login | Strict request models, bound SQL, patient-only registration, generic duplicate-registration response, uniform credential failure, dummy Argon2 verification, shared PostgreSQL account/IP throttling |
+| Identity/profile | HS256 signature and required issuer/audience/time/subject/token/version claims; current role and enabled state from DB; no hashes in responses; display-name-only edits |
+| Logout | Server-side revocation retained through token expiry plus 30-second clock tolerance |
+| Appointment list/detail/search | Patient owner or assigned doctor scope; fixed SQL identifier choices and bound values |
+| Confirmation/cancellation | Assigned doctor confirms; owner/assigned doctor cancels; controlled status transitions |
+| Records/search/prescriptions | Doctors require a confirmed booking for the patient; patient self-read and admin record-read policies are explicit |
+| Lab upload | Lab role, bounded body before multipart parsing, two-upload capacity, read deadline, signature/size/path checks, generated names |
+| Lab download | Patient, admin, permitted uploader, or doctor with confirmed care relationship; storage-root confinement; attachment delivery |
+| Billing/audit/admin | Explicit role checks, invoice ownership, locked voucher/invoice updates, audit trail |
+| Portal/static assets | Text DOM rendering, memory-only bearer token, strict same-origin CSP, no framing, no MIME sniffing |
+| API documentation | Documentation-only pinned jsDelivr assets, nonce-protected initializer, no persistent Swagger authorization; portal policy unchanged |
+| Initialization/migration | Preflight blocks invalid roles/statuses; first upgrade quarantines all old accounts; reviewed reset invalidates old sessions; constrained legacy file recovery |
+
+## Care relationship policy
+
+A confirmed booking grants the assigned doctor access to the patient's records and lab reports and permits clinical record/prescription creation. Requested/cancelled bookings do not. Cancellation removes that booking as a source of access, but another confirmed booking retains it. Historical confirmed appointments remain qualifying because this demo has no completed-encounter or care-team lifecycle. Clinical operations already in progress can race with cancellation; no immediate cross-request transactional revocation guarantee is claimed.
+
+## Authentication and migration assumptions
+
+JWT lifetime is 30 minutes with 30 seconds of clock tolerance. Tokens also require the current account version. Operator reset and admin role changes increment the version; logout revokes the individual token. Browser sign-out clears local memory even if the server cannot be reached, so failed logout delivery leaves the token active until expiry unless otherwise invalidated.
+
+An exercised vulnerable database is untrusted: valid privileged role strings can belong to attacker-created accounts. The first schema upgrade disables all existing identities. An operator must establish identity/role from a trusted list and reset passwords before enabling accounts. Newly seeded isolated demo identities use documented weak passwords; upgraded identities are not reset to those defaults. Existing invalid roles/statuses require explicit operator correction. Missing `/tmp` report files cannot be reconstructed from database metadata.
+
+## Residual risks and trade-offs
+
+- Fixed-window throttling permits boundary bursts and can deny legitimate users behind a shared IP. Distributed clients still need perimeter abuse controls. Forwarded headers are ignored by default.
+- Argon2 increases login CPU/RAM use; load testing is pending. Account enumeration is reduced, not a formal constant-time guarantee: database/network variations and attempting actual login with known credentials remain observable.
+- Upload buffering bounds accepted parser input but uses memory; slow clients can occupy the two upload slots for up to 30 seconds. Prefix validation does not remove malicious document content. Multiple workers need a shared upload admission limit or larger isolated temporary storage.
+- Swagger relies on a pinned external CDN and allows inline styles only on its own page. Offline docs require vendored assets. The portal has no CDN dependency.
+- No MFA, password-recovery service, refresh tokens, encryption at rest, antivirus/CDR, enterprise key rotation, or formal compliance programme.
+- Scheduling availability, future-time enforcement, and a global admin billing workspace are not completed by these six fixes.
+
+## Verification status
+
+Offline regression tests are supplementary and mock PostgreSQL responses. Live clean/upgrade initialization, role workflows, concurrent database operations, browser rendering, and Phase 2 attack replays require separate evidence. Do not treat unchecked evidence items as demonstrated fixes.

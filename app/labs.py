@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse
 
 from app.auth import User, current_user
 from app.db import connect_db, record_audit_event
+from app.clinical_access import has_care_relationship
 
 router = APIRouter(prefix="/api/v1/labs", tags=["labs"])
 AuthenticatedUser = Annotated[User, Depends(current_user)]
@@ -37,19 +38,24 @@ async def upload_lab_report(file: UploadFile, patient_id: UUID, test_type: str, 
     file_path = (UPLOAD_DIR / stored_name).resolve()
     if UPLOAD_DIR not in file_path.parents:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid file path")
-    with connect_db() as connection:
-        patient = connection.execute("SELECT 1 FROM users WHERE id=%s AND role='patient'", (patient_id,)).fetchone()
-        if patient is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Patient not found")
-        file_path.write_bytes(content)
-        try:
+    wrote_file = False
+    try:
+        # Include transaction exit: commit failures must also clean up the file.
+        with connect_db() as connection:
+            patient = connection.execute("SELECT 1 FROM users WHERE id=%s AND role='patient'", (patient_id,)).fetchone()
+            if patient is None:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "Patient not found")
+            with file_path.open('xb') as handle:
+                wrote_file = True
+                handle.write(content)
             report = connection.execute("""INSERT INTO lab_reports (id,patient_id,uploader_id,test_type,file_name,file_path)
                 VALUES (%s,%s,%s,%s,%s,%s) RETURNING id,patient_id,uploader_id,test_type,file_name,created_at""",
                 (file_id, patient_id, user.id, test_type.strip(), original_name, str(file_path))).fetchone()
             record_audit_event(connection, user.id, "labs.upload", f"lab:{file_id}")
-        except Exception:
+    except Exception:
+        if wrote_file:
             file_path.unlink(missing_ok=True)
-            raise
+        raise
     response.headers["Cache-Control"] = "no-store"
     return dict(report)
 
@@ -60,9 +66,11 @@ def download_lab_report(lab_id: UUID, user: AuthenticatedUser, response: Respons
         report = connection.execute("SELECT id,patient_id,uploader_id,file_path,file_name FROM lab_reports WHERE id=%s", (lab_id,)).fetchone()
         if report is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Lab report not found")
-        permitted = user.role == "admin" or report["uploader_id"] == user.id or (user.role == "patient" and report["patient_id"] == user.id)
+        permitted = (user.role == 'admin'
+                     or (user.role == 'lab_staff' and report['uploader_id'] == user.id)
+                     or (user.role == 'patient' and report['patient_id'] == user.id))
         if user.role == "doctor":
-            permitted = connection.execute("SELECT 1 FROM appointments WHERE patient_id=%s AND doctor_id=%s", (report["patient_id"], user.id)).fetchone() is not None
+            permitted = has_care_relationship(connection, report['patient_id'], user.id)
         if not permitted:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Lab report not found")
         path = Path(report["file_path"]).resolve()

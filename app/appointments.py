@@ -1,4 +1,5 @@
 from typing import Annotated, Literal
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
@@ -74,6 +75,8 @@ def list_appointments(user: AuthenticatedUser, response: Response) -> list[Appoi
 def request_appointment(details: AppointmentRequest, user: AuthenticatedUser, response: Response) -> Appointment:
     if user.role != "patient":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only patients can request appointments")
+    if details.scheduled_at <= datetime.now(UTC):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Appointment time must be in the future")
     with connect_db() as connection:
         appointment = connection.execute("""INSERT INTO appointments (patient_id, doctor_id, scheduled_at, notes)
             SELECT %s, id, %s, %s FROM users WHERE id = %s AND role = 'doctor'

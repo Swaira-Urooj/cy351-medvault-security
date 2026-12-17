@@ -1,0 +1,36 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: medvault
+      POSTGRES_PASSWORD: "${MEDVAULT_VERIFY_DB_PASSWORD:?Set a temporary verification password}"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U medvault"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  verify:
+    build: .
+    entrypoint: ["python"]
+    command: ["-m", "unittest", "discover", "-s", "tests", "-v"]
+    working_dir: /srv/medvault
+    environment:
+      PGHOST: db
+      PGUSER: medvault
+      PGPASSWORD: "${MEDVAULT_VERIFY_DB_PASSWORD:?Set a temporary verification password}"
+      MEDVAULT_JWT_SECRET: "${MEDVAULT_VERIFY_JWT_SECRET:?Set a temporary verification key}"
+      MEDVAULT_INTEGRATION: "1"
+      MEDVAULT_LEGACY_SOURCE: /legacy
+    volumes:
+      - .:/srv/medvault:ro
+      - "${MEDVAULT_LEGACY_SOURCE:?Set the path of a vulnerable checkout}:/legacy:ro"
+    tmpfs:
+      - /tmp
+    depends_on:
+      db:
+        condition: service_healthy
+networks:
+  default:
+    internal: true

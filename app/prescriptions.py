@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.auth import User, current_user
 from app.db import connect_db, record_audit_event
+from app.clinical_access import has_care_relationship
 
 router = APIRouter(prefix="/api/v1/prescriptions", tags=["prescriptions"])
 AuthenticatedUser = Annotated[User, Depends(current_user)]
@@ -24,8 +25,7 @@ def create_prescription(body: PrescriptionCreate, user: AuthenticatedUser, respo
     if user.role != "doctor":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only doctors can issue prescriptions")
     with connect_db() as connection:
-        related = connection.execute("SELECT 1 FROM appointments WHERE patient_id=%s AND doctor_id=%s", (body.patient_id, user.id)).fetchone()
-        if related is None:
+        if not has_care_relationship(connection, body.patient_id, user.id):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "You are not assigned to this patient")
         rx = connection.execute("""INSERT INTO prescriptions (patient_id,doctor_id,medication,dosage,instructions)
             VALUES (%s,%s,%s,%s,%s) RETURNING id,patient_id,doctor_id,medication,dosage,instructions,status,created_at""",

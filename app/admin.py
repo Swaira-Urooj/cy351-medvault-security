@@ -28,7 +28,7 @@ def admin_list_users(_admin: AdminUser, response: Response) -> list[dict]:
 def admin_change_role(user_id: UUID, body: RoleUpdate, admin: AdminUser, response: Response) -> dict:
     with connect_db() as connection:
         account = connection.execute(
-            "UPDATE users SET role = %s WHERE id = %s RETURNING id, email, role, display_name",
+            "UPDATE users SET role = %s, token_version=token_version+1 WHERE id = %s RETURNING id, email, role, display_name",
             (body.role, user_id),
         ).fetchone()
         if account is None:

@@ -11,7 +11,8 @@ RUN python -m pip install --no-cache-dir -r requirements.txt \
     && chown -R medvault:medvault /srv/medvault /var/lib/medvault
 
 COPY --chown=medvault:medvault app/ app/
+COPY --chown=medvault:medvault tests/ tests/
 USER medvault
 
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers", "--workers", "1"]

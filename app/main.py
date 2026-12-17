@@ -1,10 +1,12 @@
 import os
+import secrets
 from pathlib import Path
 
 import psycopg
 from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.staticfiles import StaticFiles
 
 from app.admin import router as admin_users_router
@@ -18,8 +20,10 @@ from app.db import connect_db
 from app.labs import router as labs_router
 from app.prescriptions import router as prescriptions_router
 from app.records import router as records_router
+from app.request_limits import UploadLimitsMiddleware
 
-app = FastAPI(title="MedVault API", docs_url="/docs", redoc_url=None)
+app = FastAPI(title="MedVault API", docs_url=None, redoc_url=None)
+app.add_middleware(UploadLimitsMiddleware)
 
 allowed_origins = [origin.strip() for origin in os.getenv(
     "MEDVAULT_ALLOWED_ORIGINS", "http://localhost:8000,http://127.0.0.1:8000"
@@ -64,6 +68,30 @@ app.mount("/assets", StaticFiles(directory=frontend / "assets"), name="assets")
 @app.get("/", include_in_schema=False)
 def portal() -> FileResponse:
     return FileResponse(frontend / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get('/docs', include_in_schema=False)
+def documentation():
+    nonce = secrets.token_urlsafe(24)
+    response = get_swagger_ui_html(
+        openapi_url=app.openapi_url, title='MedVault API documentation',
+        swagger_js_url='https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/swagger-ui-bundle.js',
+        swagger_css_url='https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/swagger-ui.css',
+        swagger_favicon_url='/assets/favicon.svg',
+        swagger_ui_parameters={'persistAuthorization': False},
+    )
+    response.body = response.body.replace(b'<script>', f'<script nonce="{nonce}">'.encode())
+    response.headers['Content-Length'] = str(len(response.body))
+    response.headers['Cache-Control'] = 'no-store'
+    # Swagger alone may use its pinned CDN assets and its own inline styles.
+    # The inline initializer requires a fresh nonce; the portal policy stays strict.
+    response.headers['Content-Security-Policy'] = (
+        "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net "
+        f"'nonce-{nonce}'; style-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'; "
+        "img-src 'self' data:; connect-src 'self'; object-src 'none'; "
+        "base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+    )
+    return response
 
 
 @app.exception_handler(psycopg.OperationalError)

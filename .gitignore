@@ -151,6 +151,8 @@ activemq-data/
 
 # Environments
 .env
+.env.*
+!.env.example
 .envrc
 .venv
 env/
@@ -207,6 +209,19 @@ cython_debug/
 # .vscode/
 # Temporary file for partial code execution
 tempCodeRunnerFile.py
+
+# Local database backups and exported clinical files
+/legacy-uploads/
+/backups/
+*.dump
+*.backup
+
+# Local runtime/configuration and generated document work
+/local-only/
+/tmp/
+/output/
+/evidence/runtime/
+compose.local.*
 
 # Ruff stuff:
 .ruff_cache/
