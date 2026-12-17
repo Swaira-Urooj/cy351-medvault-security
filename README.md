@@ -1,103 +1,46 @@
-# MedVault – CY-351 Semester Project (Fall 2026)
+# MedVault - Final Submission
 
-**Course:** CY-351 – Web Application Security (NCSA)  
-**Team Members**
-- Swaira Urooj (231264) – Team Lead
-- Waqar UL Hassan (231270)
-- Qasim Akbar (231300)
-- Asad Muhammad (231278)
+**CY-351 Web Application Security, Fall 2026**  
+**National Cyber Security Academy, Air University**
 
-## Project Overview
-MedVault is a multi-role Healthcare Clinic & Patient Records Portal built in two states:
-1. **Vulnerable Version (`vulnerable` branch):** Complete working application with intentional, documented security flaws across auth, access control, API security, file uploads, and clinical business logic.
-2. **Hardened Version (`hardened` branch):** Remediated version mitigating all demonstrated flaws with documented code fixes and trade-off analysis.
+MedVault is a healthcare clinic and patient-records portal with patient, doctor, lab staff and administrator roles. The submission preserves a vulnerable teaching implementation and a corresponding hardened implementation with fixes for the eleven documented vulnerabilities.
 
-## Technology Stack
-- **Backend:** Python (FastAPI) REST API (`/api/v1`)
-- **Database:** PostgreSQL 17
-- **Frontend:** HTML5 + Tailwind CSS + Vanilla JS
-- **Containerization:** Docker Compose
+## Submitted versions
 
-## Phase 2 – Vulnerable Version
+| Version | Branch | Final release | Setup instructions |
+| --- | --- | --- | --- |
+| Vulnerable | [vulnerable](https://github.com/Swaira-Urooj/cy351-medvault-security/tree/vulnerable) | [v1.0-vulnerable](https://github.com/Swaira-Urooj/cy351-medvault-security/tree/v1.0-vulnerable) | [Tagged README](https://github.com/Swaira-Urooj/cy351-medvault-security/blob/v1.0-vulnerable/README.md) |
+| Hardened | [hardened](https://github.com/Swaira-Urooj/cy351-medvault-security/tree/hardened) | [v2.0-hardened](https://github.com/Swaira-Urooj/cy351-medvault-security/tree/v2.0-hardened) | [Tagged README](https://github.com/Swaira-Urooj/cy351-medvault-security/blob/v2.0-hardened/README.md) |
 
-This branch contains the **complete vulnerable version** with all modules functional and 11 intentional, documented, exploitable vulnerabilities spanning 6 OWASP 2021 categories plus a multi-step exploit chain.
+`main` is the submission entry point. Obtain an executable version from its release tag rather than running the historical application files retained on `main`. Tags identify the submitted snapshots; branches may receive later changes.
 
-### API Modules
+## Report and documentation
 
-| Module | Endpoints |
-|--------|-----------|
-| **Auth** | POST /auth/register, POST /auth/login, POST /auth/logout, GET /auth/me |
-| **Users** | GET /users/me, PATCH /users/me |
-| **Appointments** | POST /appointments, GET /appointments/{id}, POST /appointments/{id}/confirm, POST /appointments/{id}/cancel, GET /appointments/search |
-| **Records** | GET /patients/{id}/records, POST /patients/{id}/records, GET /records/search |
-| **Labs** | POST /labs/upload, GET /labs/{id}/download |
-| **Prescriptions** | POST /prescriptions, POST /prescriptions/{id}/dispense |
-| **Billing** | GET /invoices, POST /invoices/appointments/{id}, POST /invoices/{id}/apply-voucher |
-| **Admin** | GET /admin/users, PATCH /admin/users/{id}/role, GET /admin/appointments |
-| **Audit** | GET /audit/logs |
-| **Directory** | GET /doctors |
+- [Phase 3 report](docs/reports/MedVault_Phase_3_Report.pdf)
+- [Editable report](docs/reports/MedVault_Phase_3_Report.md)
+- [All phase reports and original scope](docs/reports/README.md)
+- [Captured before/after evidence](docs/evidence/test-evidence.md)
+- [Exact code fixes and verification record](https://github.com/Swaira-Urooj/cy351-medvault-security/blob/v2.0-hardened/docs/final-security-review.md)
+- [Controls, trade-offs and CP mapping](https://github.com/Swaira-Urooj/cy351-medvault-security/blob/v2.0-hardened/docs/phase-3-security-notes.md)
+- [Threat model](https://github.com/Swaira-Urooj/cy351-medvault-security/blob/v2.0-hardened/docs/threat-model.md)
+- [Database migration](https://github.com/Swaira-Urooj/cy351-medvault-security/blob/v2.0-hardened/docs/database-migration.md)
+- [Submission checklist](SUBMISSION.md)
+- [Prerequisites](docs/REQUIREMENTS.md)
+- [Run instructions for both versions](docs/RUN_INSTRUCTIONS.md)
 
-### Documented Vulnerabilities
+## Team
 
-| ID | Vulnerability | OWASP Category |
-|----|--------------|----------------|
-| VULN-01 | SQL Injection in Login | A03 Injection |
-| VULN-02 | Weak Password Storage (MD5) | A02 Cryptographic Failures |
-| VULN-03 | IDOR – No Ownership Check | A01 Broken Access Control |
-| VULN-04 | Broken JWT Validation | A07 Auth Failures |
-| VULN-05 | Broken Function-Level Authorization | A01 Broken Access Control |
-| VULN-06 | Mass Assignment / Privilege Escalation | A04 Insecure Design |
-| VULN-07 | User Enumeration | A07 Auth Failures |
-| VULN-08 | Excessive Data Exposure | A01 Broken Access Control |
-| VULN-09 | Hardcoded JWT Secret | A02 Cryptographic Failures |
-| VULN-10 | Wildcard CORS + Verbose Errors | A05 Misconfiguration |
-| VULN-XSS | Stored Cross-Site Scripting | A03 Injection |
-| CHAIN-01 | SQLi → Hash Dump → MD5 Crack → Doctor Login → IDOR Breach | Multiple |
+| Name | Roll number |
+| --- | --- |
+| Swaira Urooj, Team Lead | 231264 |
+| Waqar UL Hassan | 231270 |
+| Qasim Akbar | 231300 |
+| Asad Muhammad | 231278 |
 
-The [findings log](docs/findings-log.md) contains the original course findings, API evidence excerpts, and the documented multi-step chain.
+## Verification
 
-### Quick Start
+The hardened verification record reports 38 passing checks: 33 offline tests and five real PostgreSQL integration cases. Normal workflow checks also passed for all six reviewed demo identities. The linked record distinguishes source review, automated tests and recorded API evidence from browser/load work that was not performed.
 
-Create a local `.env` if the checkout does not have one. The file is Git-ignored and excluded from the submission ZIP.
+The final demonstration compares the same representative requests against the vulnerable and hardened versions. Each student prepares an individual 5-8 minute viva covering their contribution, implementation, security decisions and trade-offs.
 
-```powershell
-if (-not (Test-Path -LiteralPath .env)) {
-    $medvaultKeyBytes = New-Object byte[] 32
-    $medvaultRng = [Security.Cryptography.RandomNumberGenerator]::Create()
-    $medvaultRng.GetBytes($medvaultKeyBytes)
-    $medvaultRng.Dispose()
-    $medvaultSigningKey = [BitConverter]::ToString($medvaultKeyBytes).Replace('-', '')
-    Set-Content -LiteralPath .env -Value "MEDVAULT_JWT_SECRET=$medvaultSigningKey" -Encoding ascii
-}
-```
-
-```powershell
-docker compose up --build -d
-docker compose run --rm -T api python -m app.init_db
-```
-
-Open the [appointment portal](http://127.0.0.1:8000/) or use [Swagger UI](http://127.0.0.1:8000/docs) for the full API. Run the database initialization step again after upgrading an existing local volume.
-
-**Demo accounts:**
-
-| Email | Role | Password |
-|-------|------|----------|
-| patient1@example.test | patient | patient123 |
-| patient2@example.test | patient | patient456 |
-| doctor1@example.test | doctor | doctor123 |
-| doctor2@example.test | doctor | doctor456 |
-| lab1@example.test | lab_staff | labdemo123 |
-| admin@example.test | admin | admin123 |
-
-### Billing and audit demo
-
-1. Book an appointment as the patient and confirm it as the assigned doctor. Keep the appointment ID.
-2. As the admin, send `POST /api/v1/invoices/appointments/{appointment_id}`. This issues one invoice for the confirmed appointment at a fixed demo fee of 100.00. Repeating the request returns the same invoice.
-3. As the patient, call `GET /api/v1/invoices` and then apply `WELCOME10` to that invoice through `POST /api/v1/invoices/{invoice_id}/apply-voucher`. The response shows a discount of 10.00. Retrying the same code returns the applied discount.
-4. As the admin, call `GET /api/v1/audit/logs`. The log records successful sign-ins, logout requests, record views and searches, lab downloads, role updates, invoice issuance, and voucher application. Audit events contain actor and resource identifiers without clinical notes, credentials, or search terms.
-
-### Stopping
-
-```powershell
-docker compose down
-```
+Environment secrets, current local account credentials, database exports and generated runtime configurations are excluded from the repository. Local standalone phase ZIP submissions remain archived separately; Git release tags provide the reproducible source versions.
